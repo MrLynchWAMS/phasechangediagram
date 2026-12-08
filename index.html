@@ -117,24 +117,74 @@
         </div>
       </div>
 
-      <!-- Submit Card -->
-      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4">
-        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <!-- Verification Code & Submit Card -->
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 flex flex-col gap-3">
+        <div class="flex items-center justify-between">
           <div>
-            <h2 class="text-sm font-semibold text-slate-800">2. Submit Your Graph &amp; Data</h2>
-            <p class="text-xs text-slate-500 mt-0.5">Sends your plotted data table to your teacher.</p>
+            <h2 class="text-sm font-semibold text-slate-800">2. Verification Code &amp; Data Check</h2>
+            <p class="text-xs text-slate-500 mt-0.5">Copy this code into your IterātED assignment question.</p>
           </div>
+          <span id="quality-score-badge" class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600">
+            0% Ready
+          </span>
+        </div>
+
+        <!-- 4-Point Data Quality Checklist -->
+        <div class="grid grid-cols-2 gap-1.5 text-[11px]">
+          <div id="chk-points" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-50 text-slate-500 border border-slate-100">
+            <span class="chk-icon font-bold">○</span>
+            <span>8+ Data Points</span>
+          </div>
+          <div id="chk-melt" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-50 text-slate-500 border border-slate-100">
+            <span class="chk-icon font-bold">○</span>
+            <span>Melting (~0°C)</span>
+          </div>
+          <div id="chk-boil" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-50 text-slate-500 border border-slate-100">
+            <span class="chk-icon font-bold">○</span>
+            <span>Boiling (~100°C)</span>
+          </div>
+          <div id="chk-obs" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-50 text-slate-500 border border-slate-100">
+            <span class="chk-icon font-bold">○</span>
+            <span>Observations</span>
+          </div>
+        </div>
+
+        <!-- Verification Code Box + Copy Button -->
+        <div class="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl p-2">
+          <input
+            id="verification-code"
+            type="text"
+            readonly
+            value="Enter data to generate code"
+            aria-label="Verification Code"
+            class="font-mono-code w-full bg-transparent text-xs sm:text-sm font-semibold text-slate-500 px-2 focus:outline-none select-all"
+          />
+          <button
+            id="btn-copy-code"
+            type="button"
+            disabled
+            class="shrink-0 px-3 py-1.5 bg-slate-800 hover:bg-slate-900 disabled:bg-slate-300 text-white text-xs font-semibold rounded-lg transition-colors cursor-pointer disabled:cursor-not-allowed"
+          >
+            Copy Code
+          </button>
+        </div>
+
+        <!-- Simulation Bridge Submit Row -->
+        <div class="pt-2 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <p class="text-[11px] text-slate-500 leading-snug">
+            Using a simulation assignment? Also send your table directly:
+          </p>
           <button
             id="btn-submit"
             type="button"
-            class="w-full sm:w-auto px-5 py-2.5 bg-blue-600 hover:bg-blue-700 active:scale-[0.99] text-white text-sm font-semibold rounded-xl shadow-sm transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            class="shrink-0 w-full sm:w-auto px-4 py-2 bg-blue-600 hover:bg-blue-700 active:scale-[0.99] text-white text-xs font-semibold rounded-xl shadow-sm transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
             Submit to Teacher
           </button>
         </div>
 
         <!-- Inline Status Banner (No alert() used) -->
-        <div id="submit-status" class="hidden mt-3 p-3 rounded-xl text-xs font-medium flex items-center gap-2"></div>
+        <div id="submit-status" class="hidden p-2.5 rounded-xl text-xs font-medium flex items-center gap-2"></div>
       </div>
     </section>
 
@@ -280,6 +330,25 @@
     const elTogglePoints = document.getElementById("toggle-points");
     const elSubmitBtn = document.getElementById("btn-submit");
     const elSubmitStatus = document.getElementById("submit-status");
+    const elVerificationCode = document.getElementById("verification-code");
+    const elBtnCopyCode = document.getElementById("btn-copy-code");
+    const elQualityScoreBadge = document.getElementById("quality-score-badge");
+    const elChkPoints = document.getElementById("chk-points");
+    const elChkMelt = document.getElementById("chk-melt");
+    const elChkBoil = document.getElementById("chk-boil");
+    const elChkObs = document.getElementById("chk-obs");
+
+    // Track latest evaluation results for both copy-code and submitSimulation()
+    let currentEvaluation = {
+      code: "",
+      score: 0,
+      checks: {
+        hasEnoughPoints: false,
+        hasMeltingPlateau: false,
+        hasBoilingPlateau: false,
+        hasObservations: false
+      }
+    };
 
     // Sample data representing a realistic heating curve of water
     const SAMPLE_DATA = `Time (s), Temp (°C), Observations
@@ -434,8 +503,115 @@
       // Update preview table
       renderPreviewTable(parsed);
 
+      // Update data quality checklist & verification code
+      updateVerificationCode(parsed);
+
       // Redraw canvas graph
       drawChart();
+    }
+
+    /**
+     * =========================================================================
+     * Data Quality Evaluator & Tamper-Resistant Verification Code Generator
+     * =========================================================================
+     * Evaluates 4 lab quality criteria and builds a unique code:
+     *   PC-{N}P-M{0|1}-B{0|1}-OB{0|1}-{3-char checksum}
+     */
+    function setChecklistItem(el, passed) {
+      const icon = el.querySelector(".chk-icon");
+      if (passed) {
+        el.className = "flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 font-medium";
+        icon.textContent = "✓";
+      } else {
+        el.className = "flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-50 text-slate-500 border border-slate-100";
+        icon.textContent = "○";
+      }
+    }
+
+    function computeChecksum(str) {
+      let hash = 5381;
+      for (let i = 0; i < str.length; i++) {
+        hash = ((hash << 5) + hash + str.charCodeAt(i)) >>> 0;
+      }
+      return (hash % 46656).toString(36).toUpperCase().padStart(3, "0");
+    }
+
+    function updateVerificationCode(points) {
+      if (points.length < 3) {
+        currentEvaluation = {
+          code: "",
+          score: 0,
+          checks: {
+            hasEnoughPoints: false,
+            hasMeltingPlateau: false,
+            hasBoilingPlateau: false,
+            hasObservations: false
+          }
+        };
+        setChecklistItem(elChkPoints, false);
+        setChecklistItem(elChkMelt, false);
+        setChecklistItem(elChkBoil, false);
+        setChecklistItem(elChkObs, false);
+
+        elQualityScoreBadge.textContent = "0% Ready";
+        elQualityScoreBadge.className = "text-xs font-semibold px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600";
+        elVerificationCode.value = "Need at least 3 points for code";
+        elVerificationCode.className = "font-mono-code w-full bg-transparent text-xs sm:text-sm font-semibold text-slate-400 px-2 focus:outline-none";
+        elBtnCopyCode.disabled = true;
+        return;
+      }
+
+      // 1. At least 8 data points
+      const hasEnoughPoints = points.length >= 8;
+
+      // 2. Melting plateau near 0°C (at least 2 points between -3.5°C and +4.0°C)
+      const meltPoints = points.filter(p => p.temp_c >= -3.5 && p.temp_c <= 4.0);
+      const hasMeltingPlateau = meltPoints.length >= 2;
+
+      // 3. Boiling plateau near 100°C (at least 2 points between 94.0°C and 104.5°C)
+      const boilPoints = points.filter(p => p.temp_c >= 94.0 && p.temp_c <= 104.5);
+      const hasBoilingPlateau = boilPoints.length >= 2;
+
+      // 4. Written observations on at least 3 points (and >= 50% of rows)
+      const obsPoints = points.filter(p => p.observation && p.observation !== "—" && p.observation.trim().length >= 2);
+      const hasObservations = obsPoints.length >= Math.max(3, Math.ceil(points.length * 0.5));
+
+      setChecklistItem(elChkPoints, hasEnoughPoints);
+      setChecklistItem(elChkMelt, hasMeltingPlateau);
+      setChecklistItem(elChkBoil, hasBoilingPlateau);
+      setChecklistItem(elChkObs, hasObservations);
+
+      const passedCount = [hasEnoughPoints, hasMeltingPlateau, hasBoilingPlateau, hasObservations].filter(Boolean).length;
+      const score = passedCount * 25;
+
+      const corePayload = `PC-${points.length}P-M${hasMeltingPlateau ? 1 : 0}-B${hasBoilingPlateau ? 1 : 0}-OB${hasObservations ? 1 : 0}`;
+      const fingerprint = points.map(p => `${p.time_s}:${p.temp_c}`).join("|");
+      const checksum = computeChecksum(`${corePayload}#${fingerprint}`);
+      const fullCode = `${corePayload}-${checksum}`;
+
+      currentEvaluation = {
+        code: fullCode,
+        score,
+        checks: {
+          hasEnoughPoints,
+          hasMeltingPlateau,
+          hasBoilingPlateau,
+          hasObservations
+        }
+      };
+
+      elQualityScoreBadge.textContent = `${score}% Quality`;
+      if (score === 100) {
+        elQualityScoreBadge.className = "text-xs font-semibold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700";
+      } else if (score >= 50) {
+        elQualityScoreBadge.className = "text-xs font-semibold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800";
+      } else {
+        elQualityScoreBadge.className = "text-xs font-semibold px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-700";
+      }
+
+      elVerificationCode.value = fullCode;
+      elVerificationCode.className = "font-mono-code w-full bg-transparent text-xs sm:text-sm font-bold text-slate-800 px-2 focus:outline-none select-all";
+      elBtnCopyCode.disabled = false;
     }
 
     function escapeHtml(str) {
@@ -784,6 +960,9 @@
 
       // Build clean, teacher-dashboard-friendly JSON payload (<50KB)
       const simData = {
+        verificationCode: currentEvaluation.code,
+        dataQualityScore: currentEvaluation.score,
+        qualityChecks: currentEvaluation.checks,
         dataTable: state.points.map(p => ({
           time_s: p.time_s,
           temp_c: p.temp_c,
@@ -793,11 +972,39 @@
         duration_seconds: maxTime - minTime,
         minTemp_c: Number(minTemp.toFixed(2)),
         maxTemp_c: Number(maxTemp.toFixed(2)),
-        summary: `Plotted ${state.points.length} data points from ${minTime}s to ${maxTime}s (${minTemp.toFixed(1)}°C to ${maxTemp.toFixed(1)}°C).`
+        summary: `Code ${currentEvaluation.code} (${currentEvaluation.score}% quality) — ${state.points.length} points from ${minTime}s to ${maxTime}s (${minTemp.toFixed(1)}°C to ${maxTemp.toFixed(1)}°C).`
       };
 
       submitSimulation(simData);
-      showStatus(`Submitted ${state.points.length} data points to IterātED! Your teacher can now view your heating curve data.`, "success");
+      showStatus(`Submitted ${state.points.length} data points (Code: ${currentEvaluation.code}) to IterātED!`, "success");
+    });
+
+    // Iframe-compatible clipboard copy using document.execCommand('copy')
+    elBtnCopyCode.addEventListener("click", () => {
+      if (!currentEvaluation.code) return;
+
+      const tempInput = document.createElement("textarea");
+      tempInput.value = currentEvaluation.code;
+      tempInput.style.position = "fixed";
+      tempInput.style.opacity = "0";
+      document.body.appendChild(tempInput);
+      tempInput.select();
+
+      try {
+        document.execCommand("copy");
+        const originalLabel = elBtnCopyCode.textContent;
+        elBtnCopyCode.textContent = "Copied!";
+        elBtnCopyCode.classList.replace("bg-slate-800", "bg-emerald-600");
+        showStatus(`Copied verification code "${currentEvaluation.code}" to your clipboard! Paste it into your assignment.`, "success");
+        setTimeout(() => {
+          elBtnCopyCode.textContent = originalLabel;
+          elBtnCopyCode.classList.replace("bg-emerald-600", "bg-slate-800");
+        }, 2000);
+      } catch (err) {
+        showStatus("Select the code box and press Ctrl+C (or Cmd+C) to copy your code.", "error");
+      } finally {
+        document.body.removeChild(tempInput);
+      }
     });
 
     /**
