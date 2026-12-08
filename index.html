@@ -1,0 +1,850 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Phase Change Diagram Visualizer</title>
+  <!-- Tailwind CSS for responsive, modern styling -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Inter Font -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <style>
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    }
+    .font-mono-code {
+      font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+    /* Custom subtle scrollbar */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col">
+
+  <!-- Top Header -->
+  <header class="bg-white border-b border-slate-200 px-4 py-3 sm:px-6">
+    <div class="max-w-6xl mx-auto flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+      <div>
+        <h1 class="text-lg sm:text-xl font-bold text-slate-900 flex items-center gap-2">
+          <span class="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-blue-600 text-white text-sm font-bold shadow-sm">
+            °C
+          </span>
+          Phase Change Diagram Visualizer
+        </h1>
+        <p class="text-xs sm:text-sm text-slate-500 mt-0.5">
+          Paste your Time &amp; Temperature lab data below to generate your heating curve.
+        </p>
+      </div>
+      <div class="flex items-center gap-2">
+        <button
+          id="btn-load-sample"
+          type="button"
+          class="px-3 py-2 text-xs font-medium text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer"
+        >
+          Load Example
+        </button>
+        <button
+          id="btn-clear"
+          type="button"
+          class="px-3 py-2 text-xs font-medium text-slate-600 bg-slate-100 hover:bg-rose-100 hover:text-rose-700 rounded-lg transition-colors cursor-pointer"
+        >
+          Clear
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Workspace -->
+  <main class="flex-1 max-w-6xl w-full mx-auto p-4 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-5">
+
+    <!-- Left Column: Data Input -->
+    <section class="lg:col-span-5 flex flex-col gap-4">
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 flex flex-col flex-1">
+        <div class="flex items-center justify-between mb-2">
+          <label for="data-input" class="text-sm font-semibold text-slate-800">
+            1. Paste Your Lab Data
+          </label>
+          <span id="parse-badge" class="text-xs font-medium px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600">
+            0 points
+          </span>
+        </div>
+
+        <p class="text-xs text-slate-500 mb-3 leading-relaxed">
+          Enter one reading per line as <code class="bg-slate-100 px-1.5 py-0.5 rounded text-slate-700 font-mono-code">Time, Temp, Observation</code>
+          (commas, pipes <code class="bg-slate-100 px-1 rounded">|</code>, or tabs all work).
+        </p>
+
+        <textarea
+          id="data-input"
+          rows="11"
+          spellcheck="false"
+          placeholder="0, -2.5, All solid ice&#10;30, 0.0, Ice starting to melt&#10;60, 0.1, Ice and water mixture&#10;90, 0.2, Half melted&#10;120, 12.4, All liquid water"
+          class="font-mono-code w-full flex-1 min-h-[220px] p-3 text-xs sm:text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 focus:bg-white transition-all resize-y leading-relaxed"
+        ></textarea>
+
+        <!-- Inline Parsing Feedback / Warnings -->
+        <div id="warning-box" class="hidden mt-3 p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs leading-relaxed"></div>
+
+        <!-- Quick Stats Bar -->
+        <div class="grid grid-cols-3 gap-2 mt-4 pt-3 border-t border-slate-100">
+          <div class="bg-slate-50 rounded-xl p-2.5 text-center">
+            <div class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Duration</div>
+            <div id="stat-duration" class="text-sm font-bold text-slate-800 mt-0.5">—</div>
+          </div>
+          <div class="bg-slate-50 rounded-xl p-2.5 text-center">
+            <div class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Min Temp</div>
+            <div id="stat-min" class="text-sm font-bold text-blue-600 mt-0.5">—</div>
+          </div>
+          <div class="bg-slate-50 rounded-xl p-2.5 text-center">
+            <div class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Max Temp</div>
+            <div id="stat-max" class="text-sm font-bold text-rose-600 mt-0.5">—</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Submit Card -->
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 class="text-sm font-semibold text-slate-800">2. Submit Your Graph &amp; Data</h2>
+            <p class="text-xs text-slate-500 mt-0.5">Sends your plotted data table to your teacher.</p>
+          </div>
+          <button
+            id="btn-submit"
+            type="button"
+            class="w-full sm:w-auto px-5 py-2.5 bg-blue-600 hover:bg-blue-700 active:scale-[0.99] text-white text-sm font-semibold rounded-xl shadow-sm transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            Submit to Teacher
+          </button>
+        </div>
+
+        <!-- Inline Status Banner (No alert() used) -->
+        <div id="submit-status" class="hidden mt-3 p-3 rounded-xl text-xs font-medium flex items-center gap-2"></div>
+      </div>
+    </section>
+
+    <!-- Right Column: Interactive Graph & Parsed Table -->
+    <section class="lg:col-span-7 flex flex-col gap-4">
+      <!-- Graph Card -->
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 flex flex-col">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div>
+            <h2 class="text-sm font-semibold text-slate-800">Time vs. Temperature Graph</h2>
+            <p class="text-xs text-slate-500">Hover or tap any data point to inspect its observation.</p>
+          </div>
+          <div class="flex items-center gap-3">
+            <label class="inline-flex items-center gap-1.5 text-xs text-slate-600 cursor-pointer select-none">
+              <input id="toggle-points" type="checkbox" checked class="rounded border-slate-300 text-blue-600 focus:ring-blue-500" />
+              Show points
+            </label>
+            <button
+              id="btn-download-png"
+              type="button"
+              class="px-3 py-1.5 text-xs font-medium text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer"
+            >
+              Save PNG
+            </button>
+          </div>
+        </div>
+
+        <!-- Responsive Canvas Container -->
+        <div id="chart-container" class="relative w-full h-[320px] sm:h-[380px] bg-white rounded-xl border border-slate-100 overflow-hidden select-none">
+          <canvas id="phase-chart" class="block w-full h-full"></canvas>
+
+          <!-- Empty State Overlay -->
+          <div id="empty-state" class="absolute inset-0 flex flex-col items-center justify-center text-center p-6 pointer-events-none">
+            <div class="w-12 h-12 rounded-2xl bg-slate-100 text-slate-400 flex items-center justify-center mb-3">
+              <svg xmlns="http://www.w3.org/2000/svg" class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M3 3v18h18M7 15l4-4 3 3 5-7" />
+              </svg>
+            </div>
+            <p class="text-sm font-medium text-slate-600">No data plotted yet</p>
+            <p class="text-xs text-slate-400 mt-1 max-w-xs">
+              Paste your time and temperature measurements on the left to watch your phase change curve appear.
+            </p>
+          </div>
+
+          <!-- Floating Hover/Tap Tooltip -->
+          <div
+            id="chart-tooltip"
+            class="hidden absolute z-10 pointer-events-none bg-slate-900/95 text-white rounded-xl px-3 py-2 shadow-lg text-xs max-w-[220px] backdrop-blur-sm transition-opacity"
+          >
+            <div class="flex items-center justify-between gap-4 font-semibold text-blue-300 mb-0.5">
+              <span id="tt-time">0 s</span>
+              <span id="tt-temp" class="text-white">0.0 °C</span>
+            </div>
+            <div id="tt-obs" class="text-slate-300 text-[11px] leading-snug break-words"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Parsed Data Table Preview -->
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4">
+        <div class="flex items-center justify-between mb-2">
+          <h3 class="text-sm font-semibold text-slate-800">Parsed Data Preview</h3>
+          <span class="text-xs text-slate-400">Sorted automatically by time</span>
+        </div>
+        <div class="max-h-48 overflow-y-auto rounded-xl border border-slate-100">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead class="bg-slate-50 text-slate-500 sticky top-0">
+              <tr>
+                <th class="py-2 px-3 font-semibold border-b border-slate-200">Time (s)</th>
+                <th class="py-2 px-3 font-semibold border-b border-slate-200">Temp (°C)</th>
+                <th class="py-2 px-3 font-semibold border-b border-slate-200">Observation</th>
+              </tr>
+            </thead>
+            <tbody id="preview-tbody" class="divide-y divide-slate-100 text-slate-700">
+              <tr>
+                <td colspan="3" class="py-6 text-center text-slate-400">
+                  Your parsed measurements will appear here.
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <script>
+    /**
+     * =========================================================================
+     * IterātED Simulation Bridge
+     * =========================================================================
+     * Notifies the parent IterātED wrapper when the student submits their work.
+     * No Firebase SDKs or auth logic are included here.
+     */
+    function submitSimulation(simData = null) {
+      const message = {
+        action: "SIM_COMPLETE"
+      };
+
+      if (simData !== null && simData !== undefined) {
+        message.simData = simData;
+      }
+
+      // Parent origin for production IterātED wrapper
+      const parentOrigin = "https://custom.scienceclass.rocks";
+
+      try {
+        window.parent.postMessage(message, parentOrigin);
+      } catch (err) {
+        console.error("Error posting message to parent:", err);
+      }
+    }
+
+    /**
+     * =========================================================================
+     * Application State & DOM Elements
+     * =========================================================================
+     */
+    const state = {
+      points: [],          // Array of { time_s, temp_c, observation }
+      skippedLines: [],    // Array of { lineNum, text }
+      hoveredIndex: -1,    // Currently hovered/tapped data point index
+      screenPoints: [],    // Cached canvas coordinates [{ x, y, index }]
+      showPoints: true
+    };
+
+    const elInput = document.getElementById("data-input");
+    const elParseBadge = document.getElementById("parse-badge");
+    const elWarningBox = document.getElementById("warning-box");
+    const elStatDuration = document.getElementById("stat-duration");
+    const elStatMin = document.getElementById("stat-min");
+    const elStatMax = document.getElementById("stat-max");
+    const elPreviewTbody = document.getElementById("preview-tbody");
+    const elEmptyState = document.getElementById("empty-state");
+    const elChartContainer = document.getElementById("chart-container");
+    const elCanvas = document.getElementById("phase-chart");
+    const ctx = elCanvas.getContext("2d");
+    const elTooltip = document.getElementById("chart-tooltip");
+    const elTtTime = document.getElementById("tt-time");
+    const elTtTemp = document.getElementById("tt-temp");
+    const elTtObs = document.getElementById("tt-obs");
+    const elTogglePoints = document.getElementById("toggle-points");
+    const elSubmitBtn = document.getElementById("btn-submit");
+    const elSubmitStatus = document.getElementById("submit-status");
+
+    // Sample data representing a realistic heating curve of water
+    const SAMPLE_DATA = `Time (s), Temp (°C), Observations
+0, -3.2, All solid ice
+30, -0.4, Ice warming up
+60, 0.0, Ice starting to melt
+90, 0.1, Mostly ice with a little liquid water
+120, 0.2, About half ice and half water
+150, 0.3, Mostly liquid with small ice chunks
+180, 4.5, All liquid water (last ice melted)
+210, 18.2, Cool liquid water
+240, 34.0, Warm liquid water
+270, 51.5, Steam starting to rise
+300, 68.4, Tiny bubbles on bottom of beaker
+330, 84.1, Larger bubbles rising
+360, 96.8, Almost boiling
+390, 99.8, Rolling boil
+420, 100.1, Vigorous boiling
+450, 100.0, Still boiling steadily
+480, 100.1, Boiling for 2 minutes`;
+
+    /**
+     * =========================================================================
+     * Flexible Data Parser
+     * =========================================================================
+     * Accepts lines separated by commas (,), pipes (|), semicolons (;), tabs,
+     * or 2+ spaces. Strips common unit suffixes (s, sec, °C, C) and skips
+     * header rows automatically.
+     */
+    function parseInputData(rawText) {
+      const lines = rawText.split(/\r?\n/);
+      const parsed = [];
+      const skipped = [];
+
+      lines.forEach((rawLine, idx) => {
+        const line = rawLine.trim();
+        if (!line) return;
+
+        // Ignore markdown table separator rows like |---|---|---|
+        if (/^[\|\-\s:]+$/.test(line)) return;
+
+        // Split by pipe, tab, comma, or semicolon
+        let parts = [];
+        if (line.includes("|")) {
+          parts = line.split("|").map(s => s.trim()).filter((s, i, arr) => {
+            // Remove empty leading/trailing cells if user wrapped row in | ... |
+            if ((i === 0 || i === arr.length - 1) && s === "") return false;
+            return true;
+          });
+        } else if (line.includes("\t")) {
+          parts = line.split("\t").map(s => s.trim());
+        } else if (line.includes(",")) {
+          parts = line.split(",").map(s => s.trim());
+        } else if (line.includes(";")) {
+          parts = line.split(";").map(s => s.trim());
+        } else {
+          // Fallback: whitespace-separated (first two tokens are numbers, rest is observation)
+          const match = line.match(/^([^\s]+)\s+([^\s]+)(?:\s+(.*))?$/);
+          if (match) {
+            parts = [match[1], match[2], match[3] || ""];
+          }
+        }
+
+        if (parts.length < 2) {
+          // Skip likely header text silently if it contains letters like "time" or "temp"
+          if (!/time|temp|sec|obs/i.test(line)) {
+            skipped.push({ lineNum: idx + 1, text: line });
+          }
+          return;
+        }
+
+        // Clean numeric strings (strip units like "s", "sec", "°C", "C")
+        const cleanNum = (str) => {
+          const cleaned = str.replace(/°\s*C|°|sec(onds?)?|min(utes?)?|s\b|c\b/gi, "").trim();
+          return cleaned === "" ? NaN : Number(cleaned);
+        };
+
+        const timeVal = cleanNum(parts[0]);
+        const tempVal = cleanNum(parts[1]);
+
+        if (Number.isFinite(timeVal) && Number.isFinite(tempVal)) {
+          // Rejoin any extra columns into observation (in case observation contained a comma)
+          const obs = parts.slice(2).join(", ").trim();
+          parsed.push({
+            time_s: timeVal,
+            temp_c: tempVal,
+            observation: obs || "—"
+          });
+        } else {
+          // Silently ignore header rows (e.g., "Time (s), Temp (°C), Observations")
+          if (!/time|temp|sec|obs|celsius/i.test(line)) {
+            skipped.push({ lineNum: idx + 1, text: line });
+          }
+        }
+      });
+
+      // Sort ascending by time
+      parsed.sort((a, b) => a.time_s - b.time_s);
+
+      return { parsed, skipped };
+    }
+
+    /**
+     * =========================================================================
+     * UI & Table Updates
+     * =========================================================================
+     */
+    function updateAll() {
+      const { parsed, skipped } = parseInputData(elInput.value);
+      state.points = parsed;
+      state.skippedLines = skipped;
+      state.hoveredIndex = -1;
+      hideTooltip();
+
+      // Update badge
+      const count = parsed.length;
+      elParseBadge.textContent = `${count} ${count === 1 ? "point" : "points"}`;
+      if (count >= 3) {
+        elParseBadge.className = "text-xs font-medium px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-700";
+      } else if (count > 0) {
+        elParseBadge.className = "text-xs font-medium px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-700";
+      } else {
+        elParseBadge.className = "text-xs font-medium px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-600";
+      }
+
+      // Show skipped line warnings if any
+      if (skipped.length > 0) {
+        const lineNums = skipped.slice(0, 3).map(s => `line ${s.lineNum}`).join(", ");
+        const more = skipped.length > 3 ? ` (+${skipped.length - 3} more)` : "";
+        elWarningBox.textContent = `Could not read ${lineNums}${more}. Make sure each row starts with a Time number and a Temperature number.`;
+        elWarningBox.classList.remove("hidden");
+      } else {
+        elWarningBox.classList.add("hidden");
+      }
+
+      // Update summary stats
+      if (count > 0) {
+        const times = parsed.map(p => p.time_s);
+        const temps = parsed.map(p => p.temp_c);
+        const duration = Math.max(...times) - Math.min(...times);
+        elStatDuration.textContent = `${duration} s`;
+        elStatMin.textContent = `${Math.min(...temps).toFixed(1)} °C`;
+        elStatMax.textContent = `${Math.max(...temps).toFixed(1)} °C`;
+        elEmptyState.classList.add("hidden");
+      } else {
+        elStatDuration.textContent = "—";
+        elStatMin.textContent = "—";
+        elStatMax.textContent = "—";
+        elEmptyState.classList.remove("hidden");
+      }
+
+      // Update preview table
+      renderPreviewTable(parsed);
+
+      // Redraw canvas graph
+      drawChart();
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function renderPreviewTable(points) {
+      if (points.length === 0) {
+        elPreviewTbody.innerHTML = `
+          <tr>
+            <td colspan="3" class="py-6 text-center text-slate-400">
+              Your parsed measurements will appear here.
+            </td>
+          </tr>`;
+        return;
+      }
+
+      elPreviewTbody.innerHTML = points.map((p) => `
+        <tr class="hover:bg-blue-50/50 transition-colors">
+          <td class="py-1.5 px-3 font-mono-code font-medium text-slate-800">${p.time_s}</td>
+          <td class="py-1.5 px-3 font-mono-code font-medium text-blue-700">${p.temp_c}</td>
+          <td class="py-1.5 px-3 text-slate-600">${escapeHtml(p.observation)}</td>
+        </tr>
+      `).join("");
+    }
+
+    /**
+     * =========================================================================
+     * Responsive High-DPI Canvas Chart Renderer
+     * =========================================================================
+     */
+    function niceStep(range, targetTicks) {
+      if (range <= 0) return 10;
+      const rough = range / targetTicks;
+      const pow10 = Math.pow(10, Math.floor(Math.log10(rough)));
+      const normalized = rough / pow10;
+      let nice;
+      if (normalized <= 1.5) nice = 1;
+      else if (normalized <= 3) nice = 2;
+      else if (normalized <= 7) nice = 5;
+      else nice = 10;
+      return nice * pow10;
+    }
+
+    function resizeCanvas() {
+      const rect = elChartContainer.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      elCanvas.width = Math.max(1, Math.floor(rect.width * dpr));
+      elCanvas.height = Math.max(1, Math.floor(rect.height * dpr));
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      drawChart();
+    }
+
+    function drawChart() {
+      const rect = elChartContainer.getBoundingClientRect();
+      const width = rect.width;
+      const height = rect.height;
+
+      ctx.clearRect(0, 0, width, height);
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, width, height);
+
+      state.screenPoints = [];
+      const points = state.points;
+      if (points.length === 0) return;
+
+      // Margins for axes and labels
+      const pad = { top: 24, right: 26, bottom: 52, left: 60 };
+      const plotW = Math.max(10, width - pad.left - pad.right);
+      const plotH = Math.max(10, height - pad.top - pad.bottom);
+
+      // Compute bounds with nice padding
+      const times = points.map(p => p.time_s);
+      const temps = points.map(p => p.temp_c);
+
+      let minX = Math.min(0, Math.min(...times));
+      let maxX = Math.max(...times);
+      if (maxX === minX) maxX = minX + 60;
+
+      let minY = Math.min(...temps);
+      let maxY = Math.max(...temps);
+      if (maxY === minY) {
+        minY -= 5;
+        maxY += 5;
+      }
+
+      const xStep = niceStep(maxX - minX, width < 450 ? 4 : 7);
+      const yStep = niceStep(maxY - minY, 6);
+
+      const axisMinX = Math.floor(minX / xStep) * xStep;
+      const axisMaxX = Math.ceil(maxX / xStep) * xStep;
+      const axisMinY = Math.floor((minY - yStep * 0.2) / yStep) * yStep;
+      const axisMaxY = Math.ceil((maxY + yStep * 0.2) / yStep) * yStep;
+
+      const mapX = (val) => pad.left + ((val - axisMinX) / (axisMaxX - axisMinX)) * plotW;
+      const mapY = (val) => pad.top + plotH - ((val - axisMinY) / (axisMaxY - axisMinY)) * plotH;
+
+      // Draw Gridlines & Tick Labels
+      ctx.font = "11px Inter, system-ui, sans-serif";
+      ctx.textBaseline = "middle";
+
+      // Horizontal gridlines (Temperature)
+      for (let yVal = axisMinY; yVal <= axisMaxY + yStep * 0.001; yVal += yStep) {
+        const y = mapY(yVal);
+        const isZero = Math.abs(yVal) < 0.0001;
+
+        ctx.beginPath();
+        ctx.moveTo(pad.left, y);
+        ctx.lineTo(pad.left + plotW, y);
+        ctx.strokeStyle = isZero ? "#94a3b8" : "#e2e8f0";
+        ctx.lineWidth = isZero ? 1.25 : 1;
+        ctx.setLineDash(isZero ? [4, 4] : []);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.fillStyle = "#64748b";
+        ctx.textAlign = "right";
+        const label = Number.isInteger(yVal) ? yVal.toString() : yVal.toFixed(1);
+        ctx.fillText(label, pad.left - 8, y);
+      }
+
+      // Vertical gridlines (Time)
+      ctx.textBaseline = "top";
+      ctx.textAlign = "center";
+      for (let xVal = axisMinX; xVal <= axisMaxX + xStep * 0.001; xVal += xStep) {
+        const x = mapX(xVal);
+        ctx.beginPath();
+        ctx.moveTo(x, pad.top);
+        ctx.lineTo(x, pad.top + plotH);
+        ctx.strokeStyle = "#f1f5f9";
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        ctx.fillStyle = "#64748b";
+        const label = Number.isInteger(xVal) ? xVal.toString() : xVal.toFixed(1);
+        ctx.fillText(label, x, pad.top + plotH + 8);
+      }
+
+      // Draw Axes Borders
+      ctx.beginPath();
+      ctx.moveTo(pad.left, pad.top);
+      ctx.lineTo(pad.left, pad.top + plotH);
+      ctx.lineTo(pad.left + plotW, pad.top + plotH);
+      ctx.strokeStyle = "#475569";
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      // Axis Titles
+      ctx.fillStyle = "#1e293b";
+      ctx.font = "600 12px Inter, system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "bottom";
+      ctx.fillText("Time (seconds)", pad.left + plotW / 2, height - 8);
+
+      ctx.save();
+      ctx.translate(16, pad.top + plotH / 2);
+      ctx.rotate(-Math.PI / 2);
+      ctx.textAlign = "center";
+      ctx.textBaseline = "top";
+      ctx.fillText("Temperature (°C)", 0, 0);
+      ctx.restore();
+
+      // Compute screen coordinates
+      const coords = points.map((p, index) => ({
+        x: mapX(p.time_s),
+        y: mapY(p.temp_c),
+        index
+      }));
+      state.screenPoints = coords;
+
+      // Subtle Area Fill Under Curve
+      if (coords.length > 1) {
+        const grad = ctx.createLinearGradient(0, pad.top, 0, pad.top + plotH);
+        grad.addColorStop(0, "rgba(37, 99, 235, 0.14)");
+        grad.addColorStop(1, "rgba(37, 99, 235, 0.01)");
+
+        ctx.beginPath();
+        ctx.moveTo(coords[0].x, pad.top + plotH);
+        coords.forEach(pt => ctx.lineTo(pt.x, pt.y));
+        ctx.lineTo(coords[coords.length - 1].x, pad.top + plotH);
+        ctx.closePath();
+        ctx.fillStyle = grad;
+        ctx.fill();
+
+        // Main Heating Curve Line
+        ctx.beginPath();
+        coords.forEach((pt, i) => {
+          if (i === 0) ctx.moveTo(pt.x, pt.y);
+          else ctx.lineTo(pt.x, pt.y);
+        });
+        ctx.strokeStyle = "#2563eb";
+        ctx.lineWidth = 2.5;
+        ctx.lineJoin = "round";
+        ctx.lineCap = "round";
+        ctx.stroke();
+      }
+
+      // Draw Data Points
+      if (state.showPoints || coords.length === 1) {
+        coords.forEach((pt) => {
+          const isHovered = pt.index === state.hoveredIndex;
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, isHovered ? 6.5 : 4, 0, Math.PI * 2);
+          ctx.fillStyle = isHovered ? "#1d4ed8" : "#ffffff";
+          ctx.fill();
+          ctx.lineWidth = isHovered ? 2.5 : 2;
+          ctx.strokeStyle = "#2563eb";
+          ctx.stroke();
+        });
+      } else if (state.hoveredIndex !== -1 && coords[state.hoveredIndex]) {
+        const pt = coords[state.hoveredIndex];
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, 6, 0, Math.PI * 2);
+        ctx.fillStyle = "#1d4ed8";
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = "#ffffff";
+        ctx.stroke();
+      }
+    }
+
+    /**
+     * =========================================================================
+     * Interactive Hover & Touch Inspection
+     * =========================================================================
+     */
+    function findNearestPoint(clientX, clientY) {
+      if (state.screenPoints.length === 0) return -1;
+      const rect = elCanvas.getBoundingClientRect();
+      const x = clientX - rect.left;
+      const y = clientY - rect.top;
+
+      let bestIdx = -1;
+      let bestDist = 28; // Hit radius in pixels
+
+      for (const pt of state.screenPoints) {
+        const d = Math.hypot(pt.x - x, pt.y - y);
+        if (d < bestDist) {
+          bestDist = d;
+          bestIdx = pt.index;
+        }
+      }
+      return bestIdx;
+    }
+
+    function showTooltip(index) {
+      const pt = state.screenPoints[index];
+      const data = state.points[index];
+      if (!pt || !data) return;
+
+      elTtTime.textContent = `${data.time_s} s`;
+      elTtTemp.textContent = `${data.temp_c} °C`;
+      elTtObs.textContent = data.observation && data.observation !== "—"
+        ? data.observation
+        : "No observation recorded";
+
+      elTooltip.classList.remove("hidden");
+
+      const containerRect = elChartContainer.getBoundingClientRect();
+      const ttRect = elTooltip.getBoundingClientRect();
+
+      let left = pt.x + 12;
+      let top = pt.y - ttRect.height - 10;
+
+      // Keep tooltip inside chart container bounds
+      if (left + ttRect.width > containerRect.width - 8) {
+        left = pt.x - ttRect.width - 12;
+      }
+      if (left < 8) left = 8;
+      if (top < 8) top = pt.y + 14;
+
+      elTooltip.style.left = `${left}px`;
+      elTooltip.style.top = `${top}px`;
+    }
+
+    function hideTooltip() {
+      elTooltip.classList.add("hidden");
+    }
+
+    function handlePointerInspect(clientX, clientY) {
+      const idx = findNearestPoint(clientX, clientY);
+      if (idx !== state.hoveredIndex) {
+        state.hoveredIndex = idx;
+        drawChart();
+      }
+      if (idx !== -1) {
+        showTooltip(idx);
+      } else {
+        hideTooltip();
+      }
+    }
+
+    elCanvas.addEventListener("mousemove", (e) => {
+      handlePointerInspect(e.clientX, e.clientY);
+    });
+
+    elCanvas.addEventListener("mouseleave", () => {
+      state.hoveredIndex = -1;
+      hideTooltip();
+      drawChart();
+    });
+
+    elCanvas.addEventListener("touchstart", (e) => {
+      if (e.touches.length > 0) {
+        handlePointerInspect(e.touches[0].clientX, e.touches[0].clientY);
+      }
+    }, { passive: true });
+
+    elCanvas.addEventListener("touchmove", (e) => {
+      if (e.touches.length > 0) {
+        handlePointerInspect(e.touches[0].clientX, e.touches[0].clientY);
+      }
+    }, { passive: true });
+
+    /**
+     * =========================================================================
+     * Status Banner Helper & Submission Logic
+     * =========================================================================
+     */
+    function showStatus(message, type = "success") {
+      elSubmitStatus.classList.remove("hidden", "bg-emerald-50", "text-emerald-800", "border", "border-emerald-200", "bg-rose-50", "text-rose-800", "border-rose-200");
+      if (type === "error") {
+        elSubmitStatus.classList.add("bg-rose-50", "text-rose-800", "border", "border-rose-200");
+      } else {
+        elSubmitStatus.classList.add("bg-emerald-50", "text-emerald-800", "border", "border-emerald-200");
+      }
+      elSubmitStatus.textContent = message;
+    }
+
+    elSubmitBtn.addEventListener("click", () => {
+      if (state.points.length < 3) {
+        showStatus("Please enter at least 3 valid Time & Temperature data points before submitting.", "error");
+        return;
+      }
+
+      const times = state.points.map(p => p.time_s);
+      const temps = state.points.map(p => p.temp_c);
+      const minTime = Math.min(...times);
+      const maxTime = Math.max(...times);
+      const minTemp = Math.min(...temps);
+      const maxTemp = Math.max(...temps);
+
+      // Build clean, teacher-dashboard-friendly JSON payload (<50KB)
+      const simData = {
+        dataTable: state.points.map(p => ({
+          time_s: p.time_s,
+          temp_c: p.temp_c,
+          observation: p.observation
+        })),
+        dataPoints: state.points.length,
+        duration_seconds: maxTime - minTime,
+        minTemp_c: Number(minTemp.toFixed(2)),
+        maxTemp_c: Number(maxTemp.toFixed(2)),
+        summary: `Plotted ${state.points.length} data points from ${minTime}s to ${maxTime}s (${minTemp.toFixed(1)}°C to ${maxTemp.toFixed(1)}°C).`
+      };
+
+      submitSimulation(simData);
+      showStatus(`Submitted ${state.points.length} data points to IterātED! Your teacher can now view your heating curve data.`, "success");
+    });
+
+    /**
+     * =========================================================================
+     * Button Controls & Event Listeners
+     * =========================================================================
+     */
+    elInput.addEventListener("input", () => {
+      elSubmitStatus.classList.add("hidden");
+      updateAll();
+    });
+
+    elTogglePoints.addEventListener("change", (e) => {
+      state.showPoints = e.target.checked;
+      drawChart();
+    });
+
+    document.getElementById("btn-load-sample").addEventListener("click", () => {
+      elInput.value = SAMPLE_DATA;
+      elSubmitStatus.classList.add("hidden");
+      updateAll();
+    });
+
+    document.getElementById("btn-clear").addEventListener("click", () => {
+      elInput.value = "";
+      elSubmitStatus.classList.add("hidden");
+      updateAll();
+      elInput.focus();
+    });
+
+    document.getElementById("btn-download-png").addEventListener("click", () => {
+      if (state.points.length === 0) {
+        showStatus("Add some data first before saving the graph image.", "error");
+        return;
+      }
+      const link = document.createElement("a");
+      link.download = "phase-change-diagram.png";
+      link.href = elCanvas.toDataURL("image/png");
+      link.click();
+    });
+
+    // Resize observer for crisp responsiveness inside iframes
+    window.addEventListener("resize", resizeCanvas);
+    window.addEventListener("load", () => {
+      resizeCanvas();
+      updateAll();
+    });
+  </script>
+</body>
+</html>
