@@ -48,12 +48,13 @@ canvas{width:100%;height:100%;display:block}
       <div class="row"><button id="add">+ Add row</button></div>
     </div>
     <textarea id="text" spellcheck="false" aria-label="Lab data as text" placeholder="0, -2.5, All solid ice&#10;30, 0.0, Ice starting to melt"></textarea>
+    <p><label>Melted water volume (mL): <input id="volume" type="number" min="0" step="any" style="width:90px"></label></p>
     <p id="warn"></p>
     <p id="stats"></p>
   </div>
   <div class="card">
     <div class="row"><h2>2. Verification code and data check</h2><span id="score"></span></div>
-    <p>Copy this code into your IterātED assignment question.</p>
+    <p>Copy this whole code into your IterātED assignment question.</p>
     <div id="checks"></div>
     <div class="row"><input id="code" readonly aria-label="Verification code"><button id="copy">Copy Code</button></div>
     <div class="row"><p>Using a simulation assignment? Also send your table:</p><button id="submit" class="main">Submit to Teacher</button></div>
@@ -77,6 +78,8 @@ const text = $("text"), grid = $("grid"), canvas = $("chart"), ctx = canvas.getC
 let points = [], result, screen = [], hover = -1, gridMode = true;
 
 function extractNumber(raw) {
+  const clock = raw.trim().match(/^(\d+):([0-5]\d)$/); // 1:30 means 90 seconds
+  if (clock) return Number(clock[1]) * 60 + Number(clock[2]);
   const cleaned = raw.trim().replace(/[°cCsS%]+$/g, "").trim();
   if (cleaned === "") return NaN;
   const num = Number(cleaned);
@@ -95,25 +98,40 @@ function isHeader(line) {
     (l.includes("temp") || l.includes("°c") || l.includes("celsius")) &&
     (isNaN(extractNumber(p[0] || "")) || isNaN(extractNumber(p[1] || "")));
 }
-function checksum(pts, flags) {
+// Code format: PC3;N=<readings>;SEC=<duration>;LO=<min>;HI=<max>;V=<mL>;time,temp,observation;...;#CHECKSUM
+function makeCode(pts) {
+  const temps = pts.map(p => p.temp_c);
+  const rows = pts.map(p => `${p.time_s},${p.temp_c.toFixed(1)},${p.observation.replace(/[;,#|\s]+/g, " ").trim().slice(0, 30).trim()}`);
+  const body = `PC3;N=${pts.length};SEC=${pts.at(-1).time_s - pts[0].time_s};LO=${Math.min(...temps).toFixed(1)};HI=${Math.max(...temps).toFixed(1)};V=${$("volume").value.trim()};${rows.join(";")};`;
   let hash = 2166136261;
-  const seed = `${flags}|${pts.length}|${pts.map(p => `${p.time_s}:${p.temp_c}`).join(",")}`;
-  for (let i = 0; i < seed.length; i++) { hash ^= seed.charCodeAt(i); hash = Math.imul(hash, 16777619); }
-  return (hash >>> 0).toString(36).toUpperCase().slice(-3).padStart(3, "0");
+  for (let i = 0; i < body.length; i++) { hash ^= body.charCodeAt(i); hash = Math.imul(hash, 16777619); }
+  return `${body}#${(hash >>> 0).toString(36).toUpperCase()}`;
+}
+// Longest time (s) the temperature stayed level inside a band, with no big gaps between readings.
+function levelSeconds(pts, low, high, spread) {
+  let best = 0;
+  for (let i = 0; i < pts.length; i++) {
+    let min = Infinity, max = -Infinity;
+    for (let j = i; j < pts.length; j++) {
+      const t = pts[j].temp_c;
+      if (t < low || t > high || (j > i && pts[j].time_s - pts[j - 1].time_s > 65)) break;
+      min = Math.min(min, t); max = Math.max(max, t);
+      if (max - min > spread) break;
+      best = Math.max(best, pts[j].time_s - pts[i].time_s);
+    }
+  }
+  return best;
 }
 function evaluate(pts) {
-  const within = (a, b) => pts.filter(p => p.temp_c >= a && p.temp_c <= b).length >= 2;
   const obs = pts.filter(p => p.observation && p.observation.length >= 2).length;
   const checks = {
-    hasEnoughPoints: pts.length >= 8,
-    hasMeltingPlateau: within(-3.5, 3.5),
-    hasBoilingPlateau: within(94, 105),
-    hasObservations: obs >= Math.min(3, Math.ceil(pts.length * 0.5)) && obs > 0
+    hasEnoughPoints: new Set(pts.map(p => p.time_s)).size >= 16,
+    hasMeltingPlateau: levelSeconds(pts, -4, 6, 4) >= 60,
+    hasBoilingPlateau: levelSeconds(pts, 95, 105, 3) >= 120,
+    hasObservations: pts.length > 0 && obs >= pts.length * 0.8
   };
-  const bit = v => v ? "1" : "0";
-  const core = `PC-${pts.length}P-M${bit(checks.hasMeltingPlateau)}-B${bit(checks.hasBoilingPlateau)}-OB${bit(checks.hasObservations)}`;
   return {
-    code: pts.length ? `${core}-${checksum(pts, core)}` : "",
+    code: pts.length ? makeCode(pts) : "",
     score: Object.values(checks).filter(Boolean).length * 25,
     checks
   };
@@ -135,7 +153,7 @@ function update() {
   $("warn").textContent = skipped.length ? `Needs a time and a temperature:\n${skipped.slice(0, 3).join("\n")}` : "";
   const temps = points.map(p => p.temp_c);
   $("stats").textContent = points.length ? `Duration: ${points.at(-1).time_s - points[0].time_s} s, min: ${Math.min(...temps).toFixed(1)} °C, max: ${Math.max(...temps).toFixed(1)} °C` : "";
-  const labels = ["8+ data points", "Melting (~0°C)", "Boiling (~100°C)", "Observations"];
+  const labels = ["16+ readings", "Level while melting (1 min near 0°C)", "Level while boiling (2 min near 100°C)", "Observations on most rows"];
   $("checks").innerHTML = Object.values(result.checks).map((ok, i) => `<div class="${ok ? "ok" : ""}">${ok ? "✓" : "○"} ${labels[i]}</div>`).join("");
   $("score").textContent = `${result.score}% Ready`;
   $("code").value = result.code || "Enter data to generate code";
@@ -250,6 +268,7 @@ grid.addEventListener("click", e => {
   const rows = read(); rows.splice(+e.target.dataset.del, 1); drawGrid(rows); sync();
 });
 text.addEventListener("input", update);
+$("volume").addEventListener("input", update);
 text.addEventListener("keydown", e => {
   if (e.key !== "Tab" || e.shiftKey) return;
   e.preventDefault();
@@ -258,7 +277,7 @@ text.addEventListener("keydown", e => {
 });
 $("mode").onclick = () => setMode(!gridMode);
 $("add").onclick = () => { drawGrid([...read(), ["", "", ""]]); focusCell(grid.rows.length - 1, 0); };
-$("clear").onclick = () => { text.value = ""; drawGrid([]); update(); };
+$("clear").onclick = () => { text.value = ""; $("volume").value = ""; drawGrid([]); update(); };
 $("dots").onchange = draw;
 $("copy").onclick = () => { $("code").select(); document.execCommand("copy"); $("status").textContent = "Code copied."; };
 $("png").onclick = () => {
@@ -272,6 +291,7 @@ $("submit").onclick = () => {
   const duration = points.at(-1).time_s - points[0].time_s;
   const simData = {
     verificationCode: result.code,
+    meltVolume_mL: $("volume").value === "" ? null : Number($("volume").value),
     dataQualityScore: result.score,
     qualityChecks: result.checks,
     dataPoints: points.length,
@@ -282,7 +302,7 @@ $("submit").onclick = () => {
     dataTable: points.map(p => ({ time_s: p.time_s, temp_c: p.temp_c, observation: p.observation || "" }))
   };
   window.parent.postMessage({ action: "SIM_COMPLETE", simData }, "https://custom.scienceclass.rocks");
-  $("status").textContent = `Submitted ${points.length} data points to your teacher (Code: ${result.code}).`;
+  $("status").textContent = `Submitted ${points.length} data points to your teacher.`;
 };
 window.addEventListener("resize", draw);
 setMode(true);
