@@ -137,6 +137,18 @@ function evaluate(pts) {
   };
 }
 
+// Keep typed data across refreshes. Storage can be blocked, so failures are ignored.
+const STORE = "phaseChangeData";
+function save() {
+  try { localStorage.setItem(STORE, JSON.stringify({ text: text.value, volume: $("volume").value })); } catch {}
+}
+function restore() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORE));
+    if (saved) { text.value = saved.text || ""; $("volume").value = saved.volume || ""; }
+  } catch {}
+}
+
 function update() {
   const skipped = [];
   points = [];
@@ -148,6 +160,7 @@ function update() {
   });
   points.sort((a, b) => a.time_s - b.time_s);
   result = evaluate(points);
+  save();
   hover = -1; $("tip").hidden = true; $("status").textContent = "";
   $("count").textContent = `${points.length} points`;
   $("warn").textContent = skipped.length ? `Needs a time and a temperature:\n${skipped.slice(0, 3).join("\n")}` : "";
@@ -305,6 +318,7 @@ $("submit").onclick = () => {
   $("status").textContent = `Submitted ${points.length} data points to your teacher.`;
 };
 window.addEventListener("resize", draw);
+restore();
 setMode(true);
 </script>
 </body>
